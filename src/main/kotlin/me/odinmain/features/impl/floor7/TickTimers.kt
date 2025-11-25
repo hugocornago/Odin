@@ -8,6 +8,7 @@ import me.odinmain.utils.render.Colors
 import me.odinmain.utils.skyblock.dungeon.DungeonUtils
 import me.odinmain.utils.toFixed
 import me.odinmain.utils.ui.drawStringWidth
+import net.minecraft.network.play.server.S03PacketTimeUpdate
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent
 
 object TickTimers : Module(
@@ -46,6 +47,22 @@ object TickTimers : Module(
 
     private var padTickTime: Int = -1
 
+    private val outboundsHud by HUD("Outbounds Hud", "Displays a timer for out of bounds death ticks.") {
+        if (it)                    drawStringWidth(formatTimer(15, 20, "§8Outbounds:"), 1f, 1f, Colors.MINECRAFT_DARK_RED) + 2f to 10f
+        else if (outboundsTime >= 0) drawStringWidth(formatTimer(outboundsTime, 20, "§8Outbounds:"), 1f, 1f, Colors.MINECRAFT_DARK_RED) + 2f to 10f
+        else 0f to 0f
+    }
+
+    private var outboundsTime: Int = -1
+
+    private val secretHud by HUD("Secrets Hud", "Displays a timer for secrets ticks.") {
+        if (it)                    drawStringWidth(formatTimer(15, 20, "§7Secret:"), 1f, 1f, Colors.MINECRAFT_DARK_RED) + 2f to 10f
+        else if (secretTime >= 0) drawStringWidth(formatTimer(secretTime, 20, "§7Secret:"), 1f, 1f, Colors.MINECRAFT_DARK_RED) + 2f to 10f
+        else 0f to 0f
+    }
+
+    private var secretTime: Int = -1
+
     init {
         onMessage(Regex("^\\[BOSS] Necron: I'm afraid, your journey ends now\\.$"), { enabled && necronHud.enabled && DungeonUtils.inDungeons }) { necronTime = 60 }
 
@@ -63,16 +80,37 @@ object TickTimers : Module(
 
         onMessage(Regex("^\\[BOSS] Storm: Pathetic Maxor, just like expected\\.$"), { enabled && stormHud.enabled && DungeonUtils.inDungeons }) { padTickTime = 20 }
 
+        onPacket<S03PacketTimeUpdate> { packet ->
+            if (!DungeonUtils.inDungeons || DungeonUtils.inBoss) return@onPacket
+            val worldTime = packet.totalWorldTime
+            val dungeonHasNotStarted = DungeonUtils.openRoomCount == 0
+            if (dungeonHasNotStarted) {
+                if (outboundsHud.enabled) outboundsTime = 40 - (worldTime % 40).toInt()
+            } else {
+                if (secretHud.enabled) secretTime = 20 - (worldTime % 20).toInt()
+                outboundsTime = -1
+            }
+
+        }
+
         onWorldLoad {
             necronTime = -1
             goldorTickTime = -1
             goldorStartTime = -1
             padTickTime = -1
+            outboundsTime = -1
+            secretTime = -1
         }
     }
 
     @SubscribeEvent
     fun onServerTick(event: ServerTickEvent) {
+        if (!DungeonUtils.inDungeons) return
+        if (outboundsTime == 0 && outboundsHud.enabled) outboundsTime = 40
+        if (outboundsTime >= 0 && outboundsHud.enabled) outboundsTime--
+        if (secretTime == 0 && secretHud.enabled && !DungeonUtils.inBoss) secretTime = 20
+        if (secretTime >= 0 && secretHud.enabled) secretTime--
+        if (!DungeonUtils.inBoss) return
         if (necronTime >= 0 && necronHud.enabled) necronTime--
         if (padTickTime >= 0 && stormHud.enabled) padTickTime--
         if (padTickTime == 0 && stormHud.enabled) padTickTime = 20
